@@ -16,8 +16,11 @@ export default function Candlestick({ symbol = "BTCUSDT" }: { symbol?: string })
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
         textColor: (() => {
-          const fg = getComputedStyle(document.documentElement).getPropertyValue("--foreground").trim();
-          return `hsl(${fg})`;
+          const fg = getComputedStyle(document.documentElement)
+            .getPropertyValue("--foreground")
+            .trim();
+          const [h, s, l] = fg.split(/\s+/);
+          return `hsl(${h}, ${s}, ${l})`;
         })(),
       },
       grid: {
