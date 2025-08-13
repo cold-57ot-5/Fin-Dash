@@ -12,20 +12,28 @@ export default function Candlestick({ symbol = "BTCUSDT" }: { symbol?: string })
 
   useEffect(() => {
     if (!containerRef.current) return;
+
+    const getRgbFromHslVar = (cssVar: string) => {
+      // Convert our HSL variable (e.g., "230 15% 12%") to an rgb() string that the chart library accepts
+      const hslVal = getComputedStyle(document.documentElement)
+        .getPropertyValue(cssVar)
+        .trim();
+      const probe = document.createElement("span");
+      probe.style.color = `hsl(${hslVal})`;
+      document.body.appendChild(probe);
+      const rgb = getComputedStyle(probe).color; // e.g., "rgb(23, 23, 23)"
+      document.body.removeChild(probe);
+      return rgb;
+    };
+
     const chart = createChart(containerRef.current, {
       layout: {
         background: { type: ColorType.Solid, color: "transparent" },
-        textColor: (() => {
-          const fg = getComputedStyle(document.documentElement)
-            .getPropertyValue("--foreground")
-            .trim();
-          const [h, s, l] = fg.split(/\s+/);
-          return `hsl(${h}, ${s}, ${l})`;
-        })(),
+        textColor: getRgbFromHslVar("--foreground"),
       },
       grid: {
-        vertLines: { color: "#00000000" },
-        horzLines: { color: "#00000010" },
+        vertLines: { color: "rgba(0,0,0,0.04)" },
+        horzLines: { color: "rgba(0,0,0,0.06)" },
       },
       autoSize: true,
       rightPriceScale: { borderVisible: false },
