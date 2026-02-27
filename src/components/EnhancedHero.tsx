@@ -14,7 +14,7 @@ const EnhancedHero = () => {
       <header className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6 mb-8">
         <div>
           <h1 className="text-3xl md:text-5xl font-bold tracking-tight bg-gradient-to-r from-primary via-accent to-secondary bg-clip-text text-transparent">
-            Lovable Finance & Crypto Dashboard
+            WISEFIN & Crypto Dashboard
           </h1>
           <p className="mt-3 text-muted-foreground max-w-2xl">
             Realtime markets, animated insights, and a playful portfolio simulator
@@ -25,7 +25,11 @@ const EnhancedHero = () => {
               <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700" />
               <TrendingUp className="mr-1" /> Explore Markets
             </Button>
-            <Button variant="glass" className="hover-scale">
+            <Button
+              variant="glass"
+              className="hover-scale"
+              onClick={() => document.getElementById("portfolio")?.scrollIntoView({ behavior: "smooth", block: "center" })}
+            >
               <Sparkles className="mr-1" /> Try Simulator
             </Button>
           </div>

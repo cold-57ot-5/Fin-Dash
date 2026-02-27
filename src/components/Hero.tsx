@@ -9,7 +9,7 @@ const Hero = () => {
       <header className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
         <div>
           <h1 className="text-3xl md:text-5xl font-bold tracking-tight">
-            Lovable Finance & Crypto Dashboard
+            WISEFIN & Crypto Dashboard
           </h1>
           <p className="mt-3 text-muted-foreground max-w-2xl">
             Realtime markets, animated insights, and a playful portfolio simulator

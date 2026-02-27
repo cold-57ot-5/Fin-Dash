@@ -5,7 +5,7 @@ import confetti from "canvas-confetti";
 import { useBinancePrices } from "@/hooks/useBinancePrices";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
-import { Coins } from "lucide-react";
+import { Coins, Plus, Trash2 } from "lucide-react";
 
 ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement);
 
@@ -19,20 +19,21 @@ const initialAssets: Asset[] = [
 
 export default function PortfolioSimulator() {
   const [assets, setAssets] = useState<Asset[]>(initialAssets);
+  const [portfolioSize, setPortfolioSize] = useState<number>(10000);
+  const [symbolInput, setSymbolInput] = useState<string>("BTCUSDT");
+  const [volatility, setVolatility] = useState<number>(2); // % for simulation
   const prices = useBinancePrices(assets.map((a) => a.symbol));
   const [prevValue, setPrevValue] = useState<number>(0);
   const confettiRef = useRef<number>(0);
+  const [simSeries, setSimSeries] = useState<number[] | null>(null);
 
   const totalValue = useMemo(() => {
-    // Assume portfolio size of 10,000 USD
-    const total = 10000;
+    // Use allocations and portfolioSize to compute value
     return assets.reduce((sum, a) => {
-      const price = prices[a.symbol]?.price ?? 0;
-      const portion = (a.allocation / 100) * total;
-      // Treat price as index -> just sum portion for visualization
-      return sum + portion; // simplified; price used for change detection below
+      const portion = (a.allocation / 100) * portfolioSize;
+      return sum + portion;
     }, 0);
-  }, [assets, prices]);
+  }, [assets, portfolioSize]);
 
   // Trigger sparkles when value increases
   useEffect(() => {
@@ -51,34 +52,81 @@ export default function PortfolioSimulator() {
   }, [totalValue, prevValue]);
 
   const pieData = useMemo(() => {
+    const colors = [
+      "rgba(167, 139, 250, 0.9)", // purple
+      "rgba(251, 113, 133, 0.9)", // pink
+      "rgba(52, 211, 153, 0.9)",  // green
+      "rgba(96, 165, 250, 0.9)",  // blue
+      "rgba(251, 191, 36, 0.9)",  // yellow
+      "rgba(248, 113, 113, 0.9)", // red
+    ];
+    
     return {
       labels: assets.map((a) => a.symbol.replace("USDT", "")),
       datasets: [
         {
           data: assets.map((a) => a.allocation),
-          backgroundColor: [
-            "hsl(var(--primary) / 0.9)",
-            "hsl(var(--accent) / 0.9)",
-            "hsl(var(--secondary) / 0.9)",
-            "hsl(var(--muted-foreground) / 0.9)",
-          ],
-          borderColor: "hsl(var(--background))",
+          backgroundColor: assets.map((_, idx) => colors[idx % colors.length]),
+          borderColor: "#ffffff",
           borderWidth: 2,
         },
       ],
     };
   }, [assets]);
 
+  const pieOptions = useMemo(() => ({
+    responsive: true,
+    maintainAspectRatio: true,
+    plugins: {
+      legend: {
+        position: 'bottom' as const,
+        labels: {
+          color: 'hsl(var(--foreground))',
+          padding: 15,
+          font: {
+            size: 12,
+          },
+        },
+      },
+      tooltip: {
+        callbacks: {
+          label: (context: any) => {
+            const label = context.label || '';
+            const value = context.parsed || 0;
+            return `${label}: ${value}%`;
+          },
+        },
+      },
+    },
+  }), []);
+
   const lineData = useMemo(() => {
-    // Simple growth curve mock based on allocations
+    if (simSeries) {
+      const labels = simSeries.map((_, i) => `${i}h`);
+      return {
+        labels,
+        datasets: [
+          {
+            label: "Portfolio Value",
+            data: simSeries,
+            borderColor: "hsl(var(--primary))",
+            backgroundColor: "hsl(var(--primary) / 0.25)",
+            fill: true,
+            tension: 0.35,
+          },
+        ],
+      };
+    }
+
+    // Fallback: simple mock with current totalValue as base
     const points = Array.from({ length: 24 }, (_, i) => i);
-    const base = 100; // index
-    const series = points.map((i) => base + Math.sin(i / 3) * 3 + i * 0.8);
+    const base = totalValue || portfolioSize;
+    const series = points.map((i) => base + Math.sin(i / 3) * (base * 0.01) + i * (base * 0.002));
     return {
       labels: points.map((i) => `${i}h`),
       datasets: [
         {
-          label: "Portfolio Index",
+          label: "Portfolio Value",
           data: series,
           borderColor: "hsl(var(--primary))",
           backgroundColor: "hsl(var(--primary) / 0.25)",
@@ -87,22 +135,105 @@ export default function PortfolioSimulator() {
         },
       ],
     };
-  }, []);
+  }, [simSeries, totalValue, portfolioSize]);
+
+  // Helper actions
+  const addAsset = () => {
+    const sym = symbolInput.trim().toUpperCase();
+    if (!sym) return;
+    setAssets((a) => [...a, { symbol: sym, allocation: Math.round(100 / (a.length + 1)) }]);
+    setSymbolInput("");
+  };
+
+  const removeAsset = (idx: number) => {
+    setAssets((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const normalize = () => {
+    const sum = assets.reduce((s, x) => s + x.allocation, 0);
+    if (sum === 0) return;
+    setAssets((prev) => prev.map((x) => ({ ...x, allocation: Math.round((x.allocation / sum) * 100) })));
+  };
+
+  const runSimulation = () => {
+    // Simple random-walk projection using volatility
+    const hours = 24;
+    const start = totalValue || portfolioSize;
+    const vol = Math.max(0, Math.min(20, volatility)) / 100; // convert to fraction
+    const series: number[] = [start];
+    for (let i = 1; i < hours; i++) {
+      const prev = series[i - 1];
+      // gaussian-ish step
+      const rand = (Math.random() - 0.5) * 2; // -1..1
+      const step = prev * (rand * vol * 0.3 + 0.002); // small drift + volatility
+      series.push(Math.max(0, prev + step));
+    }
+    setSimSeries(series);
+    // celebrate if simulation ends higher than start
+    if (series[series.length - 1] > start) {
+      confetti({ particleCount: 60, spread: 60, colors: ["#a78bfa", "#fb7185", "#34d399"] });
+    }
+  };
 
   return (
-    <section className="glass-panel rounded-xl p-4">
+    <section id="portfolio" className="glass-panel rounded-xl p-4">
       <div className="flex items-center justify-between mb-3">
         <h2 className="text-lg font-semibold">Interactive Portfolio</h2>
-        <div className="text-sm text-muted-foreground">Total: $10,000</div>
+        <div className="text-sm text-muted-foreground">Total: ${totalValue.toLocaleString()}</div>
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="space-y-4">
+          <div className="rounded-lg border border-border/60 bg-background/60 p-3">
+            <label className="text-sm text-muted-foreground">Portfolio Size (USD)</label>
+            <input
+              type="number"
+              value={portfolioSize}
+              onChange={(e) => setPortfolioSize(Number(e.target.value || 0))}
+              className="w-full mt-2 input"
+            />
+            <div className="mt-3 flex items-center gap-2">
+              <input
+                type="text"
+                placeholder="Symbol e.g. BTCUSDT"
+                value={symbolInput}
+                onChange={(e) => setSymbolInput(e.target.value)}
+                className="input"
+              />
+              <Button variant="bouncy" onClick={addAsset}>
+                <Plus className="mr-2" /> Add
+              </Button>
+            </div>
+            <div className="mt-2 flex gap-2">
+              <Button variant="glass" onClick={normalize}>Normalize</Button>
+              <Button variant="ghost" onClick={() => { setAssets(initialAssets); setPortfolioSize(10000); setSimSeries(null); }}>
+                Reset
+              </Button>
+            </div>
+          </div>
+
           {assets.map((a, idx) => (
-            <div key={a.symbol} className="rounded-lg border border-border/60 bg-background/60 p-3">
+            <div key={a.symbol + idx} className="rounded-lg border border-border/60 bg-background/60 p-3">
               <div className="flex items-center justify-between mb-2">
-                <div className="font-medium">{a.symbol.replace("USDT", "")}</div>
-                <div className="text-xs text-muted-foreground">{a.allocation}%</div>
+                <div className="flex items-center gap-3">
+                  <input
+                    className="font-medium input w-28"
+                    value={a.symbol}
+                    onChange={(e) =>
+                      setAssets((prev) => prev.map((x, i) => (i === idx ? { ...x, symbol: e.target.value.toUpperCase() } : x)))
+                    }
+                  />
+                  <div className="text-xs text-muted-foreground">{a.allocation}%</div>
+                </div>
+                <div className="flex items-center gap-2">
+                  <div className="text-xs text-muted-foreground">
+                    ${((a.allocation / 100) * portfolioSize).toLocaleString()}
+                    {prices[a.symbol]?.price ? ` · ${prices[a.symbol].price.toFixed(2)} USD` : ""}
+                  </div>
+                  <Button variant="ghost" size="sm" onClick={() => removeAsset(idx)}>
+                    <Trash2 />
+                  </Button>
+                </div>
               </div>
               <Slider
                 value={[a.allocation]}
@@ -117,21 +248,33 @@ export default function PortfolioSimulator() {
             </div>
           ))}
           <div className="flex gap-2">
-            <Button variant="bouncy" onClick={() => setAssets(initialAssets)}>
+            <Button variant="bouncy" onClick={() => { setAssets(initialAssets); setPortfolioSize(10000); setSimSeries(null); }}>
               <Coins className="mr-2" /> Reset
             </Button>
             <Button variant="glass" onClick={() => setAssets((as) => as.map((x) => ({ ...x, allocation: Math.round(100 / as.length) })))}>
               Equal Weight
             </Button>
           </div>
+          <div className="rounded-lg border border-border/60 bg-background/60 p-3">
+            <label className="text-sm text-muted-foreground">Simulation Volatility (%)</label>
+            <Slider value={[volatility]} onValueChange={([v]) => setVolatility(v)} min={0} max={20} step={1} />
+            <div className="mt-3 flex gap-2">
+              <Button onClick={runSimulation} variant="hero">Run Simulation</Button>
+              <Button variant="outline" onClick={() => setSimSeries(null)}>Clear</Button>
+            </div>
+          </div>
         </div>
 
         <div className="space-y-6">
           <div className="rounded-lg border border-border/60 bg-background/60 p-3">
-            <Pie data={pieData} />
+            <h3 className="text-sm font-medium mb-3">Allocation</h3>
+            <div className="w-full h-64 flex items-center justify-center">
+              <Pie data={pieData} options={pieOptions} />
+            </div>
           </div>
           <div className="rounded-lg border border-border/60 bg-background/60 p-3">
-            <Line data={lineData} options={{ plugins: { legend: { display: false } }, scales: { x: { display: false }, y: { display: false } } }} />
+            <h3 className="text-sm font-medium mb-3">Portfolio Growth</h3>
+            <Line data={lineData} options={{ plugins: { legend: { display: false } }, scales: { x: { display: false }, y: { display: true } } }} />
           </div>
         </div>
       </div>

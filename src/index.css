@@ -170,3 +170,40 @@
 .shimmer {
   animation: shimmer 2s infinite;
 }
+
+/* TradingView Widget Styles */
+.tradingview-widget-container {
+  position: relative;
+  overflow: hidden;
+  min-height: 400px;
+}
+
+.tradingview-widget-container__widget {
+  height: 100% !important;
+  width: 100% !important;
+  position: relative;
+}
+
+.tradingview-widget-container iframe {
+  width: 100% !important;
+  height: 100% !important;
+  display: block !important;
+}
+
+.tradingview-widget-copyright {
+  font-size: 11px;
+  color: hsl(var(--muted-foreground));
+  text-align: center;
+  padding: 4px 0;
+}
+
+.tradingview-widget-copyright a {
+  color: hsl(var(--primary));
+  text-decoration: none;
+  transition: color 0.2s ease;
+}
+
+.tradingview-widget-copyright a:hover {
+  color: hsl(var(--primary-glow));
+  text-decoration: underline;
+}
