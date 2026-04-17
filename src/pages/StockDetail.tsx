@@ -15,6 +15,7 @@ const StockDetail = () => {
     const [stock, setStock] = useState<Stock | null>(null);
     const scriptUrl = `https://s3.tradingview.com/external-embedding/embed-widget-`;
 
+
     useEffect(() => {
         if (symbol) {
             const stockData = getStock(symbol);
@@ -126,6 +127,48 @@ const StockDetail = () => {
                         name={stock.name}
                         showTrashIcon
                     />
+                </div>
+
+                {/* Sentiment Analysis (TradingView Technical Analysis Widget) */}
+                <div className="glass-panel elevated rounded-lg p-6 mt-6">
+                    <h2 className="text-xl font-bold mb-2 text-foreground">Market Sentiment (Technical Analysis)</h2>
+                    <p className="text-muted-foreground mb-2">
+                        Real-time technical sentiment for <span className="font-mono font-semibold">{stock.symbol}</span> powered by TradingView.
+                    </p>
+                    <div style={{ minHeight: 400 }}>
+                        {/* Format symbol for TradingView: NASDAQ:MSFT, NYSE:AAPL, etc. */}
+                        {(() => {
+                            let tvSymbol = stock.symbol.toUpperCase();
+                            // Guess exchange prefix for common US stocks
+                            if (["AAPL","MSFT","GOOGL","META","INTC","NVDA","AMD","TSLA","AMZN"].includes(tvSymbol)) {
+                                tvSymbol = `NASDAQ:${tvSymbol}`;
+                            } else if (["JPM","WFC","BAC","HSBC","C","MA","V","WMT","ORCL"].includes(tvSymbol)) {
+                                tvSymbol = `NYSE:${tvSymbol}`;
+                            }
+                            return (
+                                <iframe
+                                    title="TradingView Technical Analysis"
+                                    width="100%"
+                                    height="400"
+                                    frameBorder="0"
+                                    src={`https://s.tradingview.com/embed-widget/technical-analysis/?symbol=${tvSymbol}&interval=1D&theme=dark&locale=en`}
+                                    style={{ background: '#141414' }}
+                                    allowFullScreen
+                                    onError={(e) => {
+                                        e.target.style.display = 'none';
+                                        const fallback = document.getElementById('tv-fallback');
+                                        if (fallback) fallback.style.display = 'block';
+                                    }}
+                                ></iframe>
+                            );
+                        })()}
+                        <div id="tv-fallback" style={{display:'none',color:'#fff',background:'#141414',padding:'2rem',textAlign:'center'}}>
+                            Unable to load TradingView sentiment for this symbol.
+                        </div>
+                    </div>
+                    <div className="mt-4 text-xs text-muted-foreground">
+                        This widget provides a summary of buy/sell/neutral signals based on popular technical indicators. Use it as a proxy for market sentiment.
+                    </div>
                 </div>
             </div>
         </div>

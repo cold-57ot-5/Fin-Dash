@@ -1,13 +1,27 @@
+
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Chart as ChartJS, ArcElement, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement } from "chart.js";
-import { Pie, Line } from "react-chartjs-2";
+import {
+  Chart as ChartJS,
+  ArcElement,
+  Tooltip,
+  Legend,
+  CategoryScale,
+  LinearScale,
+  PointElement,
+  LineElement,
+  Filler,
+  ChartData,
+  ChartOptions,
+  TooltipItem,
+} from "chart.js";
+import { Doughnut, Line } from "react-chartjs-2";
 import confetti from "canvas-confetti";
 import { useBinancePrices } from "@/hooks/useBinancePrices";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { Coins, Plus, Trash2 } from "lucide-react";
 
-ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement);
+ChartJS.register(ArcElement, Tooltip, Legend, CategoryScale, LinearScale, PointElement, LineElement, Filler);
 
 type Asset = { symbol: string; allocation: number };
 
@@ -24,7 +38,6 @@ export default function PortfolioSimulator() {
   const [volatility, setVolatility] = useState<number>(2); // % for simulation
   const prices = useBinancePrices(assets.map((a) => a.symbol));
   const [prevValue, setPrevValue] = useState<number>(0);
-  const confettiRef = useRef<number>(0);
   const [simSeries, setSimSeries] = useState<number[] | null>(null);
 
   const totalValue = useMemo(() => {
@@ -51,91 +64,154 @@ export default function PortfolioSimulator() {
     setPrevValue(totalValue);
   }, [totalValue, prevValue]);
 
-  const pieData = useMemo(() => {
+  const allocationChartData = useMemo<ChartData<"doughnut">>(() => {
     const colors = [
-      "rgba(167, 139, 250, 0.9)", // purple
-      "rgba(251, 113, 133, 0.9)", // pink
-      "rgba(52, 211, 153, 0.9)",  // green
-      "rgba(96, 165, 250, 0.9)",  // blue
-      "rgba(251, 191, 36, 0.9)",  // yellow
-      "rgba(248, 113, 113, 0.9)", // red
+      "rgba(14, 116, 144, 0.92)",
+      "rgba(16, 185, 129, 0.92)",
+      "rgba(245, 158, 11, 0.92)",
+      "rgba(59, 130, 246, 0.92)",
+      "rgba(236, 72, 153, 0.92)",
+      "rgba(239, 68, 68, 0.92)",
     ];
-    
+
     return {
       labels: assets.map((a) => a.symbol.replace("USDT", "")),
       datasets: [
         {
           data: assets.map((a) => a.allocation),
           backgroundColor: assets.map((_, idx) => colors[idx % colors.length]),
-          borderColor: "#ffffff",
-          borderWidth: 2,
+          borderColor: "rgba(255,255,255,0.35)",
+          borderWidth: 1,
+          hoverOffset: 10,
         },
       ],
     };
   }, [assets]);
 
-  const pieOptions = useMemo(() => ({
+  const allocationChartOptions = useMemo<ChartOptions<"doughnut">>(() => ({
     responsive: true,
-    maintainAspectRatio: true,
+    maintainAspectRatio: false,
+    cutout: "68%",
     plugins: {
       legend: {
         position: 'bottom' as const,
         labels: {
           color: 'hsl(var(--foreground))',
-          padding: 15,
+          padding: 16,
+          usePointStyle: true,
+          pointStyle: "circle",
           font: {
             size: 12,
+            weight: "600",
           },
         },
       },
       tooltip: {
         callbacks: {
-          label: (context: any) => {
+          label: (context: TooltipItem<"doughnut">) => {
             const label = context.label || '';
-            const value = context.parsed || 0;
-            return `${label}: ${value}%`;
+            const value = Number(context.parsed || 0);
+            const dollars = (value / 100) * portfolioSize;
+            return `${label}: ${value.toFixed(1)}% ($${dollars.toLocaleString()})`;
           },
         },
       },
     },
-  }), []);
+  }), [portfolioSize]);
 
-  const lineData = useMemo(() => {
-    if (simSeries) {
-      const labels = simSeries.map((_, i) => `${i}h`);
-      return {
-        labels,
-        datasets: [
-          {
-            label: "Portfolio Value",
-            data: simSeries,
-            borderColor: "hsl(var(--primary))",
-            backgroundColor: "hsl(var(--primary) / 0.25)",
-            fill: true,
-            tension: 0.35,
-          },
-        ],
-      };
+  const projectionStats = useMemo(() => {
+    const series = simSeries ?? [];
+    if (series.length < 2) {
+      return { changePct: 0, maxDrawdownPct: 0, bestPointPct: 0 };
     }
 
-    // Fallback: simple mock with current totalValue as base
+    const start = series[0];
+    const end = series[series.length - 1];
+    let peak = start;
+    let maxDrawdown = 0;
+    let best = 0;
+
+    for (const point of series) {
+      if (point > peak) peak = point;
+      const dd = peak > 0 ? (peak - point) / peak : 0;
+      if (dd > maxDrawdown) maxDrawdown = dd;
+
+      const gain = start > 0 ? (point - start) / start : 0;
+      if (gain > best) best = gain;
+    }
+
+    return {
+      changePct: start > 0 ? ((end - start) / start) * 100 : 0,
+      maxDrawdownPct: maxDrawdown * 100,
+      bestPointPct: best * 100,
+    };
+  }, [simSeries]);
+
+  const growthChartData = useMemo<ChartData<"line">>(() => {
     const points = Array.from({ length: 24 }, (_, i) => i);
-    const base = totalValue || portfolioSize;
-    const series = points.map((i) => base + Math.sin(i / 3) * (base * 0.01) + i * (base * 0.002));
+    const baseline = totalValue || portfolioSize;
+    const source =
+      simSeries ?? points.map((i) => baseline + Math.sin(i / 3.4) * (baseline * 0.013) + i * (baseline * 0.0017));
+    const upper = source.map((v) => v * (1 + volatility / 200));
+    const lower = source.map((v) => v * (1 - volatility / 200));
+
     return {
       labels: points.map((i) => `${i}h`),
       datasets: [
         {
+          label: "Lower Range",
+          data: lower,
+          borderColor: "rgba(15, 23, 42, 0)",
+          pointRadius: 0,
+        },
+        {
+          label: "Expected Range",
+          data: upper,
+          borderColor: "rgba(15, 23, 42, 0)",
+          backgroundColor: "rgba(14, 116, 144, 0.16)",
+          pointRadius: 0,
+          fill: "-1",
+        },
+        {
           label: "Portfolio Value",
-          data: series,
-          borderColor: "hsl(var(--primary))",
-          backgroundColor: "hsl(var(--primary) / 0.25)",
+          data: source,
+          borderColor: "rgba(2, 132, 199, 0.98)",
+          backgroundColor: "rgba(2, 132, 199, 0.18)",
           fill: true,
-          tension: 0.35,
+          tension: 0.34,
+          borderWidth: 2.4,
+          pointRadius: 0,
         },
       ],
     };
-  }, [simSeries, totalValue, portfolioSize]);
+  }, [portfolioSize, simSeries, totalValue, volatility]);
+
+  const growthChartOptions = useMemo<ChartOptions<"line">>(() => ({
+    responsive: true,
+    maintainAspectRatio: false,
+    interaction: { mode: "index", intersect: false },
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        callbacks: {
+          label: (ctx: TooltipItem<"line">) => `${ctx.dataset.label}: $${Number(ctx.parsed.y || 0).toLocaleString()}`,
+        },
+      },
+    },
+    scales: {
+      x: {
+        grid: { color: "rgba(148, 163, 184, 0.15)" },
+        ticks: { maxTicksLimit: 8, color: "hsl(var(--muted-foreground))" },
+      },
+      y: {
+        grid: { color: "rgba(148, 163, 184, 0.15)" },
+        ticks: {
+          color: "hsl(var(--muted-foreground))",
+          callback: (value) => `$${Number(value).toLocaleString()}`,
+        },
+      },
+    },
+  }), []);
 
   // Helper actions
   const addAsset = () => {
@@ -268,13 +344,37 @@ export default function PortfolioSimulator() {
         <div className="space-y-6">
           <div className="rounded-lg border border-border/60 bg-background/60 p-3">
             <h3 className="text-sm font-medium mb-3">Allocation</h3>
-            <div className="w-full h-64 flex items-center justify-center">
-              <Pie data={pieData} options={pieOptions} />
+            <div className="relative w-full h-72">
+              <Doughnut data={allocationChartData} options={allocationChartOptions} />
+              <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                <div className="text-xs uppercase tracking-wider text-muted-foreground">Portfolio</div>
+                <div className="text-xl font-semibold">${totalValue.toLocaleString()}</div>
+                <div className="text-xs text-muted-foreground">{assets.length} assets</div>
+              </div>
             </div>
           </div>
           <div className="rounded-lg border border-border/60 bg-background/60 p-3">
-            <h3 className="text-sm font-medium mb-3">Portfolio Growth</h3>
-            <Line data={lineData} options={{ plugins: { legend: { display: false } }, scales: { x: { display: false }, y: { display: true } } }} />
+            <div className="mb-3 flex items-center justify-between">
+              <h3 className="text-sm font-medium">Portfolio Growth Projection</h3>
+              <div className="text-xs text-muted-foreground">24h scenario band</div>
+            </div>
+            <div className="grid grid-cols-3 gap-2 mb-3">
+              <div className="rounded-md border border-border/60 bg-background/50 p-2">
+                <div className="text-[11px] text-muted-foreground">Projected Return</div>
+                <div className="text-sm font-semibold">{projectionStats.changePct >= 0 ? "+" : ""}{projectionStats.changePct.toFixed(2)}%</div>
+              </div>
+              <div className="rounded-md border border-border/60 bg-background/50 p-2">
+                <div className="text-[11px] text-muted-foreground">Max Drawdown</div>
+                <div className="text-sm font-semibold">-{projectionStats.maxDrawdownPct.toFixed(2)}%</div>
+              </div>
+              <div className="rounded-md border border-border/60 bg-background/50 p-2">
+                <div className="text-[11px] text-muted-foreground">Best Intraday</div>
+                <div className="text-sm font-semibold">+{projectionStats.bestPointPct.toFixed(2)}%</div>
+              </div>
+            </div>
+            <div className="h-64">
+              <Line data={growthChartData} options={growthChartOptions} />
+            </div>
           </div>
         </div>
       </div>
